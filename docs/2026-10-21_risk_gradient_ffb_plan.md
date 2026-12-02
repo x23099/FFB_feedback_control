@@ -10,6 +10,59 @@
 > 関連コミット: FFB `5ccd371`（実装）、`5f5caf6` / `f28bebd`（計画書）、`21a5b2c`（設定）、RICHO `41f9a8b`（Phase 2）、`74c87f0`（Phase 4）、`913d29c`（replay status）。
 >
 > 本書は実装に合わせて符号規約とPhase 4の方式を更新済み。残作業の設計メモとして維持する。
+>
+> **2026-12-02 実機結果**: G923で定常力が動作。`Effect.direction=0x4000`が必須、`direction=-1`＝左切りを重くする（右向きトルク）、`constant_direction_sign=+1`で確定。ベンチは0.25 + autocenter 15が適正。詳細は次節。
+
+---
+
+## 2026-12-02 実機結果による訂正（重要）
+
+### 1. 定常力の`Effect.direction`は`0x4000`が必須
+
+`ff.Constant.level`は符号付きint16で、levelの符号が力の向きを表す。ただし**G923ではeffectの`direction`フィールドが`0`だと定常力が出ない**。raw `FF_CONSTANT`で確認した。
+
+- `direction=0`、level 0.8：ハンドルが動かない
+- `direction=0x4000`、level 0.15〜0.40：ハンドルが回転
+- `build_periodic_effect`は元から`0x4000`で、振動が効いていた理由も説明できる
+
+`build_constant_effect`の`ff.Effect(..., 0, ...)`を`0x4000`へ変更した。
+`ffb_follow.make_bump_constant_effect`も`direction=0`なので、bumpが出ない可能性がある。次回確認する。
+
+### 2. 符号と強度の確定
+
+- `direction=-1` = 左切りを重くする（右向きトルク）。`constant_direction_sign=+1`。
+- 箱左（x≈−0.17 m）→ 右へ引く → 左へ切るのが重い。§5.2の「抵抗型」どおり。
+- ベンチ強度：0.15は知覚、0.20は少し弱い、**0.25が適正**。
+- 0.30は§7の絶対上限0.25を超えるため、今回は未実施。上げるなら安全レビューと本計画の改訂が必要。
+- フィールドの`max_magnitude=0.05`は不変。0.25はベンチ専用。
+
+### 3. autocenterとセンターリング
+
+- `autocenter=0`では曲がった状態で手を離しても戻らない。ノードを再起動しても、同じ`autocenter:=0`なら戻らない。
+- `autocenter=15`でCLEAR時にセンターへ戻る。0.25の定常力と共存し、強さも問題ない。
+- 定常力が効いている間は力がハンドルを保持するので戻らない。戻るのはCLEAR時。
+
+### 4. 再トリガーと安全設計（未解決）
+
+- §7は「120msの有限effect + 50ms再トリガーで実効ほぼ連続」を前提にしている。
+- 実機では、`direction=0`の間は50Hz再uploadでも力が出なかった。`0x4000`修正後、**5000ms + 同一値の再upload抑制**で動作を確認した。
+- `0x4000`修正後、120ms + 50ms再uploadでも動くかは未確認。次回、**0.05**で確認する。
+- 動かなければdurationを500ms程度にし、watchdog 0.1sとセットで安全設計を更新する。フィールドは0.05のまま。
+
+### 5. §8.3の実機チェック（2026-12-02 実施済み）
+
+- 左右の向き：`direction=-1`で右向きトルクを確認。
+- `constant_direction_sign=+1`で確定。
+- 0.15/0.20/0.25の知覚差を確認。0.25が適正。
+- 異常時の残留力・USB切断は未確認（次回）。
+
+### 6. 残る未決事項
+
+- 120ms + 50ms再トリガーの可否（0x4000修正後）。
+- `ffb_follow.make_bump_constant_effect`の`0x4000`修正。
+- 接地走行での知覚、長時間の疲労、残留力。
+- 大きさ変調`base × (1 ± k·ĝ)`（k=0.6）の実装。
+- §9の実験設計（FFBなし／大きさのみ／大きさ＋勾配）。
 
 ---
 
@@ -139,10 +192,10 @@ base = 0.25 (WARNING) / 0.40 (CRITICAL) / 0.15 (UNKNOWN, pulse)
 
 Phase 3 の実装詳細:
 
-- `ff.Constant.level` は符号付き int16。`direction` は level の符号で表現し、
-  effect の `direction` フィールドは 0 のままとする。
+- `ff.Constant.level` は符号付き int16。`direction` は level の符号で表現する。
+- **effect の `direction` フィールドは `0x4000` にする（G923で必須。2026-12-02追記）。**
 - `constant_direction_sign`（既定 `+1`）で実機の物理方向を反転できる。
-  実機確認後に `-1` へ変更する。
+  **2026-12-02の実機確認で `+1` が正しいと確定（`-1` にしない）。**
 - `direction_enabled=false`（既定）では方向出力を拒否する。
   hardware モードでは node が `direction` を0に丸めて警告する。
 - periodic ↔ constant の切替時は effect slot を stop/erase して再確保する。
@@ -257,6 +310,7 @@ Phase 3 の実装詳細:
 
 1. **fail closed**: 不正値・期限切れ・watchdog・例外では出力しない（既存を維持）
 2. **有限effect**: 定常力も120 msで自動停止し、50 ms周期で再トリガー
+   （2026-12-02: `0x4000`修正後に再確認中。詳細は冒頭の追記）
 3. **上限**: 設定上限（既定0.05）と絶対上限（0.25）の二重制限
 4. **ハードウェア-arm**: `hardware_armed` / `challenge_hardware_armed` の明示が必須（既存）
 5. **方向ゲート**: `direction_enabled=true` を明示しない限り hardware では方向出力しない（既定 `false`）
@@ -334,11 +388,11 @@ Phase 3 の実装詳細:
 - `collision_ffb_direction_enabled=1` で `gradient_*` が status / log / CSV に残ることの実環境確認
 - watchdog 100 ms、期限切れ、重複・逆順で STOP（単体テスト済み）
 
-### 8.3 ハードウェア（未実施、停止状態）
-- 0.03 以下で左右の向きを確認
-- `constant_direction_sign` の符号を確定
-- 0.05 で「重い／軽い」の差が知覚できるか
-- 異常時（Ctrl+C、USB切断）に力が残らない
+### 8.3 ハードウェア（2026-12-02 実施済み）
+- 左右の向き：`direction=-1`で右向きトルクを確認（`0x4000`必須）
+- `constant_direction_sign=+1`で確定
+- 0.15/0.20/0.25の知覚差を確認。**0.25 + autocenter 15が適正**
+- 異常時（Ctrl+C、USB切断）の残留力は未確認（次回）
 
 ---
 
@@ -379,6 +433,14 @@ Phase 3 の実装詳細:
 - 4輪との差を示す比較方法（実機4輪は不要。シミュレーションで入力勾配と空間勾配のズレを示す案）
 - `constant_direction_sign` の最終値（実機で左右方向を確認して決定）
 - 実機で `FF_CONSTANT` の知覚強度が periodic とどう違うか（同じ `max_magnitude` で比較）
+
+### 2026-12-02 更新
+
+- `constant_direction_sign` は `+1` で確定（`direction=-1`＝左切りを重くする）。
+- `FF_CONSTANT` の知覚は、0.15で知覚、0.20は少し弱い、**0.25が適正**（autocenter 15）。
+- `Effect.direction=0x4000`がG923で必須。§5.2の「0のまま」は訂正済み。
+- `max_magnitude=0.05`は出発点で、ベンチの校准値は0.25。フィールドは0.05のまま。
+- 120ms + 50ms再トリガーは、0x4000修正後に再確認する。
 
 ### 決定済み
 
