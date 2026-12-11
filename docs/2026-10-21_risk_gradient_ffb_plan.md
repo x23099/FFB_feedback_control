@@ -133,6 +133,16 @@
 
 ---
 
+## 2026-12-11 オフライン：0.5秒ホールドのconfigとテスト
+
+- `blue_collision_warning_clear_frames`を3→**15**（30Hzで0.5秒）。releaseの確定を0.5秒に伸ばす。コード変更なし。
+- config variant：`src/bird_eye_config_ttc_v12_ffb_reliability_hold05_20261211.json`（v12の当該値だけ15）。
+- テスト：`test_half_second_clear_frames_hold_brief_outside_path_drop`。CRITICAL→CLEARで14 frame保持、15 frameでrelease。全2350テストOK（skip 6）。
+- 次の実機：variantからB configを生成し、0.25・2000ms + 1.5秒・低速度で1〜2アプローチ。33区間の短いgapが減るか、`fault`（watchdog/token）も確認。
+- 注意：frame-based（30Hzで0.5秒）。`outside_path`/`not_approaching`/`ttc_safe`のrelease全般に適用され、箱が本当に経路外でも0.5秒残る。corridor内限定のholdは未実装（12/08の「箱がcorridor内のときだけ」は理想で、今回の暫定はrelease全般）。
+
+---
+
 ## 1. 目的と方針
 
 差動2輪ロボットの遠隔操縦において、衝突リスクの**大きさ**だけでなく
