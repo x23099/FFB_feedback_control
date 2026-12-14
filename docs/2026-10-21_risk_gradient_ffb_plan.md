@@ -152,6 +152,7 @@
 - **危険方向操作率（絶対値版）は接近時の旋回で6/6**となり判別不能。Δyaw（警告前0.5秒→後0.5秒）を主要指標にする。
 - 課題は「箱へ向かう」ではなく「レーン維持して通過」に変更する。
 - `challenge_max_age_sec`は実機0.06（設計0.1）。本実験前に0.1へ。
+- **コーンpublish経路を実装**: `cone_ffb_publish_bridge`（確定intentのみ、0.5秒ホールド、0.5秒staleでCLEAR、24Hz再publish）。sourceは`cone`でrelay/adapterを揃える。実機ベンチは未検証。
 
 ---
 
