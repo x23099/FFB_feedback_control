@@ -154,6 +154,16 @@
 - `challenge_max_age_sec`は実機0.06（設計0.1）。本実験前に0.1へ。
 - **コーンpublish経路を実装**: `cone_ffb_publish_bridge`（確定intentのみ、0.5秒ホールド、0.5秒staleでCLEAR、24Hz再publish）。sourceは`cone`でrelay/adapterを揃える。実機ベンチは未検証。
 
+## 2026-12-16 実機：コーンFFB publish経路の検証（ベンチ・低速フィールド）
+
+詳細: `RICHO-theta/Experimental_results/2026-12-16/README.md`、起動メモ: `Experimental_results/2026-12-14/CONE_FFB_RUNBOOK.md`。
+
+- **publish経路が実機で成立**。受信UI（`--cone-ffb-publish`、source=cone）→ relay（`--expected-source cone`）→ adapter（`SOURCE=cone`）→ G923。
+- ベンチ（車輪浮かせ、`BENCH=true`）: applied 0.25一定、右+1（1623 frame）/左-1（1895 frame）、CRITICAL（要求0.40→実機0.25）849 frame、fault 0、23区間（最長18.08秒）。中央は無出力。0.5秒ホールド（HOLD表示）確認。
+- フィールド（`BENCH=false`、18:13〜18:15）: 左1.80秒`-1`、右2.32秒`+1`、WARNING、applied 0.25、fault 0。中央は無出力。
+- 運用: ROI内は候補1本だけ（背景の黄色コーン・オレンジ機材で`ambiguous_front_cones`→距離保留→無出力）。**adapter再起動でstatusの`ros2 topic echo`が止まる**ので再実行。中央は青い経路の中心線。UIの`pub=`は要求値。
+- 残課題: 低速度の距離閾値（2.0 mはPATH、0.3 m/sでCRITICALは0.6 m付近）、強度段階化（WARNING/CRITICALとも0.25）、校正点追加、`challenge_max_age_sec` 0.06→0.1。
+
 ---
 
 ## 1. 目的と方針
